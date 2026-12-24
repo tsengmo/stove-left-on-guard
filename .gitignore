@@ -1,0 +1,24 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Arduino / PlatformIO build artifacts
+build/
+.pio/
+*.elf
+*.bin
+*.hex
+*.map
+
+# Secrets — never commit real credentials
+secrets.h
+credentials.h
+.env
+.env.*
+
+# Logs / temp
+*.log
+tmp/
