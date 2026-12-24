@@ -1,1 +1,369 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>瓦斯爐忘關守護 Stove Left-On Guard</title><style>body{font-family:system-ui,"Noto Sans TC",sans-serif;margin:0;background:#140f1e;color:#f3efff}main{max-width:960px;margin:auto;padding:24px}.sub{color:#c4b5fd}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}.card{background:#211636;border:1px solid #4c3480;border-radius:16px;padding:18px}.big{font-size:2.2rem;font-weight:800}input{width:100%}button{background:#f43f5e;color:#fff;border:0;padding:12px 18px;border-radius:10px;font-weight:700;cursor:pointer;margin:4px}button.alt{background:#22c55e}button.blue{background:#38bdf8}.ok{color:#4ade80}.warn{color:#fbbf24}.bad{color:#fb7185}code{color:#7dd3fc}footer{color:#a99bc9;margin-top:24px}li{margin:6px 0}</style></head><body><main><h1>🍳 瓦斯爐忘關守護</h1><p class="sub">Stove Left-On Guard｜ESP32 + 爐面溫度 / 電流感測 + PIR 離廚偵測 + MQTT 長照 AIoT 儀表板（示範模擬）</p><div class="grid"><section class="card"><h2>爐火狀態</h2><div class="big ok" id="state">已關閉</div><p id="kitchen">廚房：有人</p></section><section class="card"><h2>開火計時</h2><div class="big" id="timer">00:00</div><p>提醒門檻 <b id="limitLabel">20</b> 分鐘</p><input type="range" id="limit" min="5" max="60" step="5" value="20"></section><section class="card"><h2>爐面溫度</h2><div class="big" id="temp">26°C</div><p>紅外線感測 MLX90614</p></section><section class="card"><h2>今日統計</h2><p>開火次數：<b id="count">0</b></p><p>忘關提醒：<b id="alerts">0</b> 次</p><p>最長開火：<b id="longest">—</b></p></section></div><section class="card" style="margin-top:16px"><h2>情境模擬</h2><button onclick="turnOn()">🔥 模擬開火</button><button class="alt" onclick="turnOff()">關火</button><button class="blue" onclick="leave()" id="leaveBtn">模擬離開廚房</button><button class="blue" onclick="fast()">快轉 +5 分鐘</button><h3>事件紀錄</h3><ul id="log"></ul></section><section class="card" style="margin-top:16px"><h2>分級提醒設計</h2><p>開火後 PIR 偵測人離開廚房超過 3 分鐘 → 語音提醒「爐火還開著」；開火達門檻 → MQTT <code>care/stove/alert</code> 通知照護者；電磁爐版本可由智慧插座自動斷電，瓦斯爐版本則連動瓦斯遮斷閥（需專業安裝）。</p></section><footer>作者：曾默（tsengmo）｜MIT License｜本頁為示範，瓦斯設備改裝請由合格專業人員施工。</footer></main><script>let sec=0,on=false,inKitchen=true,awaySec=0,count=0,alertN=0,longest=0,alerted=false,awayAlerted=false;const $=id=>document.getElementById(id);function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}function log(m){let li=document.createElement('li');li.textContent=new Date().toLocaleTimeString('zh-TW')+' '+m;$('log').prepend(li)}function render(){$('timer').textContent=fmt(sec);let lim=+$('limit').value;$('limitLabel').textContent=lim;$('temp').textContent=on?Math.min(320,26+sec*2)+'°C':'26°C';if(on&&sec>=lim*60&&!alerted){alerted=true;alertN++;$('alerts').textContent=alertN;$('state').textContent='⚠️ 開火逾時';$('state').className='big bad';log('開火達 '+lim+' 分鐘，已透過 MQTT 通知照護者')}if(on&&!inKitchen&&awaySec>=180&&!awayAlerted){awayAlerted=true;alertN++;$('alerts').textContent=alertN;$('state').textContent='⚠️ 人離開爐火未關';$('state').className='big bad';log('離開廚房超過 3 分鐘爐火未關，語音提醒並通知照護者')}}setInterval(()=>{if(on){sec++;if(!inKitchen)awaySec++;render()}},1000);function turnOn(){if(on)return;on=true;sec=0;awaySec=0;alerted=false;awayAlerted=false;count++;$('count').textContent=count;$('state').textContent='🔥 開火中';$('state').className='big warn';log('偵測開火，開始計時');render()}function turnOff(){if(!on)return;on=false;longest=Math.max(longest,sec);$('longest').textContent=fmt(longest);$('state').textContent='已關閉';$('state').className='big ok';log('爐火已關閉，本次開火 '+fmt(sec));sec=0;awaySec=0;render()}function leave(){inKitchen=!inKitchen;awaySec=0;$('kitchen').textContent='廚房：'+(inKitchen?'有人':'無人');$('leaveBtn').textContent=inKitchen?'模擬離開廚房':'模擬回到廚房';log(inKitchen?'回到廚房':'離開廚房'+(on?'（爐火仍開著）':''));render()}function fast(){if(on){sec+=300;if(!inKitchen)awaySec+=300;render()}}$('limit').oninput=render;log('系統就緒，監測爐火狀態');</script></body></html>
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>瓦斯爐忘關守護｜Stove Left-On Guard</title>
+<meta name="description" content="ESP32 瓦斯爐忘關守護：爐溫、廚房有人偵測、瓦斯濃度與離席逾時警示儀表板（模擬展示）">
+<style>
+:root{
+  --bg:#0f1419; --panel:#18202a; --panel2:#1e2936; --line:#2b3a4a;
+  --text:#eef4f8; --muted:#9fb0c0; --accent:#ff8a3d; --accent2:#ffb26b;
+  --ok:#34d399; --warn:#fbbf24; --danger:#f87171; --info:#38bdf8;
+  --radius:16px; --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1000px 500px at 85% -10%,rgba(255,138,61,.18),transparent 60%),radial-gradient(800px 400px at 0% 0%,rgba(56,189,248,.12),transparent 55%),var(--bg);color:var(--text);line-height:1.55}
+a{color:var(--info)}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:18px 0 8px}
+.brand{display:flex;gap:14px;align-items:center}
+.logo{width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ff8a3d,#e85d04);display:grid;place-items:center;box-shadow:var(--shadow);flex:0 0 auto}
+.logo svg{width:34px;height:34px}
+h1{margin:0;font-size:clamp(1.5rem,4vw,2.2rem);letter-spacing:.02em}
+.sub{color:var(--muted);margin-top:2px;font-size:.95rem}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.04);font-size:.85rem;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(52,211,153,.18)}
+.dot.warn{background:var(--warn);box-shadow:0 0 0 4px rgba(251,191,36,.18)}
+.dot.danger{background:var(--danger);box-shadow:0 0 0 4px rgba(248,113,113,.22);animation:pulse 1s infinite}
+@keyframes pulse{50%{transform:scale(1.25)}}
+.notice{margin:14px 0;padding:14px 16px;border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.09);border-radius:var(--radius);display:flex;gap:12px;align-items:flex-start}
+.notice strong{color:var(--warn)}
+.notice svg{flex:0 0 auto;margin-top:2px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+button{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 16px;border-radius:999px;cursor:pointer;font-size:.95rem;font-weight:600;transition:.15s}
+button:hover{border-color:var(--accent);transform:translateY(-1px)}
+button.active{background:linear-gradient(145deg,#ff8a3d,#e85d04);border-color:transparent;color:#fff}
+button:focus-visible{outline:3px solid rgba(56,189,248,.6);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:14px 0}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);min-width:0}
+.card .label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.88rem;font-weight:600}
+.card .label svg{width:20px;height:20px}
+.card .value{font-size:clamp(1.6rem,4vw,2.3rem);font-weight:800;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.card .unit{font-size:.95rem;color:var(--muted);font-weight:600}
+.card .hint{color:var(--muted);font-size:.85rem}
+.card.danger{border-color:rgba(248,113,113,.7)}
+.card.warn{border-color:rgba(251,191,36,.7)}
+.card.ok{border-color:rgba(52,211,153,.45)}
+.layout{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-top:14px}
+.panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+.panel h2{margin:0 0 4px;font-size:1.05rem;display:flex;gap:8px;align-items:center}
+.panel h2 svg{width:20px;height:20px}
+.panel .desc{color:var(--muted);font-size:.88rem;margin:0 0 12px}
+canvas{width:100%;height:280px;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:.85rem;margin-top:8px}
+.legend i{display:inline-block;width:22px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.gauge-wrap{text-align:center;padding:6px 0 2px}
+.gauge{position:relative;width:190px;height:190px;margin:0 auto}
+.gauge svg{transform:rotate(-90deg)}
+.gauge .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gauge .score{font-size:2.6rem;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+.gauge .level{color:var(--muted);font-weight:700;margin-top:4px}
+.bar{height:10px;background:#0b1016;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:8px}
+.bar>i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--ok),var(--warn),var(--danger));transition:width .5s}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:.93rem}
+.kv:last-child{border-bottom:0}
+.kv span:first-child{color:var(--muted)}
+.kv b{font-variant-numeric:tabular-nums;text-align:right}
+.alerts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;max-height:360px;overflow:auto}
+.alerts li{padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);display:flex;gap:10px;align-items:flex-start;font-size:.92rem}
+.alerts li svg{flex:0 0 auto;margin-top:2px}
+.alerts li.danger{border-color:rgba(248,113,113,.6);background:rgba(248,113,113,.09)}
+.alerts li.warn{border-color:rgba(251,191,36,.55);background:rgba(251,191,36,.08)}
+.alerts li.ok{border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.07)}
+.alerts time{color:var(--muted);font-size:.8rem;display:block}
+.empty{color:var(--muted);text-align:center;padding:22px 8px}
+.arch{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+.step{padding:14px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.03)}
+.step .n{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;margin-bottom:8px}
+.step h3{margin:0 0 4px;font-size:.98rem}
+.step p{margin:0;color:var(--muted);font-size:.88rem}
+code{background:#0b1016;border:1px solid var(--line);padding:2px 7px;border-radius:7px;font-size:.86em;word-break:break-all}
+footer{color:var(--muted);font-size:.88rem;margin-top:22px;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}.arch{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.grid{grid-template-columns:1fr 1fr}.arch{grid-template-columns:1fr}canvas{height:230px}.wrap{padding:14px 12px 32px}}
+@media(max-width:380px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c1 3-2 4.5-2 7a4 4 0 0 0 8 0c0-1.5-.5-2.5-1.5-4C15 6.5 14 8 14 9.5"/><path d="M6 13.5A6 6 0 1 0 18 13.5"/><path d="M4 21h16"/></svg>
+      </div>
+      <div>
+        <h1>瓦斯爐忘關守護</h1>
+        <div class="sub">Stove Left-On Guard · ESP32 + 爐溫 + PIR 有人偵測 + MQ 瓦斯感測</div>
+      </div>
+    </div>
+    <div class="badge"><span class="dot" id="statusDot"></span><span id="statusText">模擬運行中 · 安全</span></div>
+  </header>
+
+  <div class="notice" role="note">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17.5v.5"/></svg>
+    <div><strong>安全聲明：本系統僅供警示提醒，不會、也不能自動關閉瓦斯。</strong>
+    它不取代瓦斯公司安檢、合格的瓦斯漏氣警報器與人員現場確認。聞到瓦斯味請勿開關電器、立即開窗通風、離開現場並撥打 119 或瓦斯公司緊急專線。</div>
+  </div>
+
+  <nav class="controls" aria-label="模擬情境">
+    <button type="button" data-scenario="cooking" class="active">🍳 正常烹煮（有人在廚房）</button>
+    <button type="button" data-scenario="lefton">🚪 離開廚房忘關爐</button>
+    <button type="button" data-scenario="leak">⚠️ 瓦斯濃度上升模擬</button>
+    <button type="button" data-scenario="off">✅ 已關爐／冷卻中</button>
+    <button type="button" id="pauseBtn">⏸ 暫停模擬</button>
+  </nav>
+
+  <section class="grid" aria-label="即時感測卡片">
+    <article class="card" id="cardTemp">
+      <div class="label"><svg viewBox="0 0 24 24" fill="none" stroke="#ff8a3d" stroke-width="2" stroke-linecap="round"><path d="M14 4a2 2 0 1 0-4 0v9.3a4.5 4.5 0 1 0 4 0V4z"/><circle cx="12" cy="18" r="2"/></svg>爐面／鍋具溫度</div>
+      <div class="value"><span id="tempVal">--</span> <span class="unit">°C</span></div>
+      <div class="hint" id="tempHint">DS18B20 / 熱電偶近似量測</div>
+    </article>
+    <article class="card" id="cardGas">
+      <div class="label"><svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"><path d="M3 8h9a3 3 0 1 0-3-3M3 12h13a3 3 0 1 1-3 3M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/></svg>MQ 瓦斯濃度（相對）</div>
+      <div class="value"><span id="gasVal">--</span> <span class="unit">ppm*</span></div>
+      <div class="hint">*未校正模擬值，僅供趨勢判斷</div>
+    </article>
+    <article class="card" id="cardPir">
+      <div class="label"><svg viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="7" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>廚房有人（PIR）</div>
+      <div class="value" id="pirVal">--</div>
+      <div class="hint" id="pirHint">HC-SR501 紅外線移動偵測</div>
+    </article>
+    <article class="card" id="cardAway">
+      <div class="label"><svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>離席計時</div>
+      <div class="value"><span id="awayVal">0</span> <span class="unit">秒</span></div>
+      <div class="hint">爐熱且無人 &gt; 180 秒 → 警示</div>
+    </article>
+  </section>
+
+  <div class="layout">
+    <section class="panel">
+      <h2><svg viewBox="0 0 24 24" fill="none" stroke="#ff8a3d" stroke-width="2" stroke-linecap="round"><path d="M3 20h18M4 16l4-6 4 3 5-8 3 4"/></svg>即時趨勢（模擬）</h2>
+      <p class="desc">每秒更新一次。實機部署時改由 MQTT 主題 <code>home/kitchen/stove_guard/telemetry</code> 訂閱 JSON 即可，介面不需重寫。</p>
+      <canvas id="chart" width="900" height="340" aria-label="溫度與瓦斯濃度趨勢圖"></canvas>
+      <div class="legend">
+        <span><i style="background:#ff8a3d"></i>溫度 °C（左軸 0–300）</span>
+        <span><i style="background:#38bdf8"></i>瓦斯 ppm*（右軸 0–2000）</span>
+        <span><i style="background:#f87171"></i>警戒門檻</span>
+      </div>
+      <div class="kv" style="margin-top:10px"><span>爐具狀態推定</span><b id="stoveState">—</b></div>
+      <div class="kv"><span>MQTT 主題</span><b>home/kitchen/stove_guard/#</b></div>
+      <div class="kv"><span>最後更新</span><b id="updatedAt">—</b></div>
+    </section>
+
+    <aside class="panel">
+      <h2><svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>AI 風險分數</h2>
+      <p class="desc">規則式特徵加權（溫度、升溫速率、離席時間、瓦斯濃度），可在邊緣端即時運算，不需雲端。</p>
+      <div class="gauge-wrap">
+        <div class="gauge">
+          <svg width="190" height="190" viewBox="0 0 190 190">
+            <circle cx="95" cy="95" r="80" fill="none" stroke="#2b3a4a" stroke-width="16"/>
+            <circle id="gaugeArc" cx="95" cy="95" r="80" fill="none" stroke="#34d399" stroke-width="16" stroke-linecap="round" stroke-dasharray="502" stroke-dashoffset="502"/>
+          </svg>
+          <div class="center"><div class="score" id="riskScore">0</div><div class="level" id="riskLevel">安全</div></div>
+        </div>
+      </div>
+      <div class="kv"><span>溫度因子</span><b id="fTemp">0</b></div>
+      <div class="kv"><span>離席因子</span><b id="fAway">0</b></div>
+      <div class="kv"><span>瓦斯因子</span><b id="fGas">0</b></div>
+      <div class="bar" aria-hidden="true"><i id="riskBar"></i></div>
+      <p class="desc" style="margin-top:10px">分數 ≥ 60 發送提醒；≥ 85 發送緊急警示（蜂鳴器／LINE／App 推播，依部署設定）。<b>警示不等于關閉瓦斯。</b></p>
+    </aside>
+  </div>
+
+  <div class="layout">
+    <section class="panel">
+      <h2><svg viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10.3 21a2 2 0 0 0 3.4 0"/></svg>警示事件</h2>
+      <p class="desc">離席逾時、過熱與瓦斯濃度異常會在此留痕，方便家屬回顧與調整門檻。</p>
+      <ul class="alerts" id="alertList"><li class="empty">目前沒有警示事件</li></ul>
+    </section>
+    <section class="panel">
+      <h2><svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>系統架構</h2>
+      <p class="desc">感測 → 邊緣判斷 → MQTT → 警示。所有判斷先在 ESP32 本地完成，斷網仍可蜂鳴警示。</p>
+      <div class="arch" style="grid-template-columns:1fr 1fr">
+        <div class="step"><div class="n">1</div><h3>感測</h3><p>DS18B20／熱電偶近似爐溫、HC-SR501 PIR、MQ 系列瓦斯感測</p></div>
+        <div class="step"><div class="n">2</div><h3>邊緣判斷</h3><p>ESP32 計算離席計時與 AI 風險分數，門檻可調</p></div>
+        <div class="step"><div class="n">3</div><h3>MQTT 上傳</h3><p>JSON 遙測與警示事件，QoS 1、保留最後狀態</p></div>
+        <div class="step"><div class="n">4</div><h3>警示通知</h3><p>蜂鳴器、儀表板、家屬推播；<b>僅提醒，不自動關瓦斯</b></p></div>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <span>瓦斯爐忘關守護 Stove Left-On Guard · 模擬展示頁（無外部 CDN，可離線開啟）</span>
+    <span>MIT License © 2026 曾默 / tsengmo</span>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const TEMP_HOT = 80, TEMP_DANGER = 220, GAS_WARN = 800, GAS_DANGER = 1400, AWAY_LIMIT = 180;
+let scenario = "cooking", paused = false;
+let temp = 145, gas = 320, pir = true, awaySec = 0, tick = 0;
+let history = [], lastAlertKey = "", alertCount = 0;
+
+const targets = {
+  cooking:{temp:165, gas:340, pir:true,  label:"烹煮中（有人）"},
+  lefton: {temp:215, gas:420, pir:false, label:"爐熱無人（忘關疑慮）"},
+  leak:   {temp:60,  gas:1650,pir:false, label:"瓦斯濃度異常"},
+  off:    {temp:32,  gas:180, pir:false, label:"已關爐／冷卻中"}
+};
+
+function jitter(v, amt){ return v + (Math.random()*2-1)*amt; }
+function clamp(v, lo, hi){ return Math.min(hi, Math.max(lo, v)); }
+
+function addAlert(level, title, detail){
+  const key = level + title;
+  if (key === lastAlertKey) return;
+  lastAlertKey = key;
+  const list = $("alertList");
+  const empty = list.querySelector(".empty");
+  if (empty) empty.remove();
+  const li = document.createElement("li");
+  li.className = level;
+  const icon = level === "danger" ? "⛔" : level === "warn" ? "⚠️" : "✅";
+  const time = new Date().toLocaleTimeString("zh-TW", {hour12:false});
+  li.innerHTML = "<span aria-hidden='true'>" + icon + "</span><div><b></b><br><span></span><time></time></div>";
+  li.querySelector("b").textContent = title;
+  li.querySelector("span:last-of-type") && 0;
+  li.querySelectorAll("span")[1].textContent = detail;
+  li.querySelector("time").textContent = time + " · 模擬事件 #" + (++alertCount);
+  list.prepend(li);
+  while (list.children.length > 12) list.lastChild.remove();
+}
+
+function riskFactors(){
+  const fTemp = clamp((temp - 60) / 200, 0, 1) * 40;
+  const fAway = (temp > TEMP_HOT && !pir) ? clamp(awaySec / AWAY_LIMIT, 0, 1) * 40 : 0;
+  const fGas  = clamp((gas - 300) / 1400, 0, 1) * 35;
+  const score = Math.round(clamp(fTemp + fAway + fGas, 0, 100));
+  return {fTemp:Math.round(fTemp), fAway:Math.round(fAway), fGas:Math.round(fGas), score};
+}
+
+function drawChart(){
+  const c = $("chart"), ctx = c.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w*dpr){ c.width = w*dpr; c.height = h*dpr; }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  const pad = {l:42,r:48,t:14,b:26}, iw = w-pad.l-pad.r, ih = h-pad.t-pad.b;
+  ctx.strokeStyle = "#2b3a4a"; ctx.fillStyle = "#9fb0c0"; ctx.font = "11px system-ui"; ctx.lineWidth = 1;
+  for (let i=0;i<=4;i++){
+    const y = pad.t + ih*i/4;
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(pad.l+iw,y); ctx.stroke();
+    ctx.textAlign="right"; ctx.fillText(String(300-75*i), pad.l-6, y+4);
+    ctx.textAlign="left";  ctx.fillText(String(2000-500*i), pad.l+iw+6, y+4);
+  }
+  // danger threshold (temp 220)
+  const yThr = pad.t + ih*(1 - TEMP_DANGER/300);
+  ctx.strokeStyle = "rgba(248,113,113,.75)"; ctx.setLineDash([6,5]);
+  ctx.beginPath(); ctx.moveTo(pad.l,yThr); ctx.lineTo(pad.l+iw,yThr); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#f87171"; ctx.textAlign="left"; ctx.fillText("過熱警戒 220°C", pad.l+6, yThr-6);
+  if (history.length < 2) return;
+  const series = [
+    {key:"temp", max:300, color:"#ff8a3d"},
+    {key:"gas",  max:2000, color:"#38bdf8"}
+  ];
+  for (const s of series){
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2.5; ctx.beginPath();
+    history.forEach((p,i)=>{
+      const x = pad.l + iw*i/(59);
+      const y = pad.t + ih*(1 - clamp(p[s.key],0,s.max)/s.max);
+      i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+    const last = history[history.length-1];
+    const lx = pad.l + iw*(history.length-1)/59;
+    const ly = pad.t + ih*(1 - clamp(last[s.key],0,s.max)/s.max);
+    ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(lx,ly,4,0,Math.PI*2); ctx.fill();
+  }
+}
+
+function render(){
+  const r = riskFactors();
+  $("tempVal").textContent = Math.round(temp);
+  $("gasVal").textContent = Math.round(gas);
+  $("pirVal").textContent = pir ? "有人" : "無人";
+  $("awayVal").textContent = awaySec;
+  $("tempHint").textContent = temp > TEMP_DANGER ? "超過過熱警戒門檻" : temp > TEMP_HOT ? "爐具使用中／仍有餘熱" : "接近室溫";
+  $("pirHint").textContent = pir ? "偵測到廚房活動" : "未偵測到移動（靜止也可能無訊號）";
+  $("stoveState").textContent = targets[scenario].label;
+  $("updatedAt").textContent = new Date().toLocaleTimeString("zh-TW",{hour12:false});
+  $("riskScore").textContent = r.score;
+  $("fTemp").textContent = r.fTemp + " / 40";
+  $("fAway").textContent = r.fAway + " / 40";
+  $("fGas").textContent = r.fGas + " / 35";
+  $("riskBar").style.width = r.score + "%";
+  const level = r.score >= 85 ? "緊急警示" : r.score >= 60 ? "需要注意" : r.score >= 35 ? "留意" : "安全";
+  const color = r.score >= 85 ? "#f87171" : r.score >= 60 ? "#fbbf24" : r.score >= 35 ? "#ffb26b" : "#34d399";
+  $("riskLevel").textContent = level;
+  $("riskLevel").style.color = color;
+  const arc = $("gaugeArc");
+  arc.style.stroke = color;
+  arc.style.strokeDashoffset = String(502 * (1 - r.score/100));
+
+  const dot = $("statusDot");
+  dot.className = "dot" + (r.score >= 85 ? " danger" : r.score >= 60 ? " warn" : "");
+  $("statusText").textContent = "模擬運行中 · " + level;
+
+  $("cardTemp").className = "card " + (temp > TEMP_DANGER ? "danger" : temp > TEMP_HOT ? "warn" : "ok");
+  $("cardGas").className  = "card " + (gas > GAS_DANGER ? "danger" : gas > GAS_WARN ? "warn" : "ok");
+  $("cardPir").className  = "card " + (pir ? "ok" : (temp > TEMP_HOT ? "warn" : ""));
+  $("cardAway").className = "card " + (awaySec >= AWAY_LIMIT ? "danger" : awaySec >= 60 ? "warn" : "ok");
+  drawChart();
+}
+
+function step(){
+  if (paused) return;
+  tick++;
+  const t = targets[scenario];
+  // 模擬加速：離席情境每秒 +10 秒，方便展示逾時警示
+  temp += (t.temp - temp) * 0.06 + jitter(0, 1.6);
+  gas  += (t.gas - gas) * 0.05 + jitter(0, 14);
+  temp = clamp(temp, 18, 320); gas = clamp(gas, 80, 2200);
+  pir = t.pir;
+  if (temp > TEMP_HOT && !pir) awaySec += (scenario === "lefton" ? 10 : 1);
+  else awaySec = 0;
+
+  history.push({temp, gas});
+  if (history.length > 60) history.shift();
+
+  const r = riskFactors();
+  if (gas > GAS_DANGER) addAlert("danger","瓦斯濃度嚴重異常","濃度模擬值超過危險門檻。請勿開關電器、開窗通風、離開並撥 119／瓦斯公司。本系統不會自動關閉瓦斯。");
+  else if (awaySec >= AWAY_LIMIT && temp > TEMP_HOT) addAlert("danger","離席逾時：爐熱且廚房無人","已超過 180 秒，請立即回廚房確認爐火並手動關閉。系統僅警示，不自動關瓦斯。");
+  else if (temp > TEMP_DANGER) addAlert("warn","爐溫過高","溫度超過 220°C 警戒值，請確認鍋具是否燒乾、油溫是否過高。");
+  else if (r.score >= 60) addAlert("warn","風險分數升高","AI 風險分數達 " + r.score + "，建議查看廚房狀態。");
+  else if (scenario === "off" && temp < 45) addAlert("ok","爐具已冷卻","溫度回到接近室溫，離席計時已歸零。");
+  render();
+}
+
+document.querySelectorAll("[data-scenario]").forEach(btn=>{
+  btn.addEventListener("click", ()=>{
+    document.querySelectorAll("[data-scenario]").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    scenario = btn.dataset.scenario;
+    lastAlertKey = "";
+    if (scenario === "cooking") awaySec = 0;
+    step();
+  });
+});
+$("pauseBtn").addEventListener("click", ()=>{
+  paused = !paused;
+  $("pauseBtn").textContent = paused ? "▶ 繼續模擬" : "⏸ 暫停模擬";
+});
+window.addEventListener("resize", drawChart);
+
+// 預填歷史，讓圖表一打開就有趨勢
+for (let i=0;i<40;i++){
+  history.push({temp: 120 + i*1.1 + jitter(0,4), gas: 300 + jitter(0,25)});
+}
+temp = history[history.length-1].temp;
+render();
+setInterval(step, 1000);
+</script>
+</body>
+</html>
